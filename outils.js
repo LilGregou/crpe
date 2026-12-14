@@ -51,12 +51,28 @@ function preparation(domaines, scores) {
   return Math.round(100 * moyenne(domaines.map((d) => moyenne(d.map((t) => niveauTheme(t, scores))))));
 }
 
+// Annales : note sous laquelle une matière élimine, sur 10.
+const NOTE_ELIMINATOIRE = 2.5;
+
+// Accepte « 1,5 » comme « 1.5 ». Tout le reste donne NaN.
+const lireNombre = (texte) => (/^\d+([.,]\d+)?$/.test(texte.trim()) ? Number(texte.replace(",", ".")) : NaN);
+
+const arrondir = (n) => Math.round(n * 100) / 100;
+const bareme = (matiere) => arrondir(matiere.parties.reduce((s, p) => s + p.sur, 0));
+
+// Notes sur 10 calculées depuis les exercices, et total sur 20. null si une matière n'a pas été faite.
+function notesAnnale(a) {
+  const sur10 = (m) => (m ? arrondir((10 * m.parties.reduce((s, p) => s + p.note, 0)) / bareme(m)) : null);
+  const francais = sur10(a.francais), maths = sur10(a.maths);
+  return { francais, maths, total: francais == null || maths == null ? null : arrondir(francais + maths) };
+}
+
 // Réunit la progression de deux appareils : pour chaque élément, la version la plus récente gagne.
 function fusionner(a, b) {
   const objet = (x) => x && typeof x === "object" && !Array.isArray(x);
   if (!objet(b) || !objet(b.seances) || !objet(b.erreurs) || !Array.isArray(b.quiz)) throw new Error("ce n'est pas une progression");
   const resultat = {};
-  for (const partie of ["seances", "erreurs", "horaires"]) {
+  for (const partie of ["seances", "erreurs", "horaires", "annales"]) {
     resultat[partie] = { ...a[partie] };
     for (const [cle, valeur] of Object.entries(b[partie] || {})) {
       const ici = resultat[partie][cle];

@@ -1,6 +1,6 @@
 // ---------- Progression enregistrée sur l'appareil ----------
 const CLE = "crpe";
-const progres = { seances: {}, erreurs: {}, quiz: [], horaires: {}, ...JSON.parse(localStorage.getItem(CLE) || "{}") };
+const progres = { seances: {}, erreurs: {}, quiz: [], horaires: {}, annales: {}, ...JSON.parse(localStorage.getItem(CLE) || "{}") };
 const sauver = () => localStorage.setItem(CLE, JSON.stringify(progres));
 
 const estFaite = (s) => progres.seances[idSeance(s)]?.fait ?? !!s.fait;
@@ -16,11 +16,26 @@ const lienSeance = (s) => "#/seance/" + encodeURIComponent(idSeance(s));
 const page = document.getElementById("page");
 
 // Espaces insécables dans tout le contenu, pour ne jamais commencer une ligne par « : » ou « ? ».
-for (const liste of [THEMES, ERREURS_DEPART]) liste.splice(0, Infinity, ...JSON.parse(insecables(JSON.stringify(liste))));
+for (const liste of [THEMES, ERREURS_DEPART, ANNALES_DEPART]) liste.splice(0, Infinity, ...JSON.parse(insecables(JSON.stringify(liste))));
 
 const cleQuestion = (theme, q) => theme + "|" + q;
 for (const { theme, q, reponse, choix, reponses, regle } of ERREURS_DEPART) {
   progres.erreurs[cleQuestion(theme, q)] ??= { theme, q, reponse, bonne: choix ? choix[0] : reponses[0], regle, maitrisee: false, le: 0 };
+}
+
+const cleErreurAnnale = (id, i) => `annale|${id}|${i}`;
+const erreurAnnale = (annale, x, date, le) => ({
+  perso: true, annale, date, matiere: x.matiere, theme: x.cours || x.theme, nomTheme: x.cours && x.theme,
+  q: x.question, reponse: x.mon_erreur, bonne: x.correction, regle: "", maitrisee: false, le,
+});
+// Le texte vient toujours de data/annales.js, pour suivre ses corrections ; seul « maîtrisée » est gardé de l'appareil.
+for (const { erreurs, ...a } of ANNALES_DEPART) {
+  progres.annales[a.id] = { ...a, le: 0 };
+  erreurs.forEach((x, i) => {
+    const cle = cleErreurAnnale(a.id, i), neuve = erreurAnnale(a.id, x, a.date_corrigee, Date.parse(a.date_corrigee));
+    const { maitrisee, le } = progres.erreurs[cle] ?? neuve;
+    progres.erreurs[cle] = { ...neuve, maitrisee, le };
+  });
 }
 
 // ---------- Accueil ----------
@@ -384,7 +399,7 @@ function lancerQuiz(titre, questions, idTheme) {
 }
 
 // ---------- Erreurs ----------
-const titreTheme = (id) => leTheme(id)?.titre ?? PLANNING.seances.find((s) => s.theme === id)?.titre ?? "Autre";
+const titreTheme = (id) => leTheme(id)?.titre ?? PLANNING.seances.find((s) => s.theme === id)?.titre ?? (id && id !== "autre" ? proteger(id) : "Autre");
 
 const erreursActives = () => Object.entries(progres.erreurs).filter(([, e]) => !e.maitrisee).sort(([, a], [, b]) => b.le - a.le);
 
@@ -395,6 +410,8 @@ function marquer(cle, maitrisee) {
 
 // Retrouve la question d'origine pour pouvoir la reposer. Absente si elle a été retirée du quiz depuis.
 function questionDe([cle, e]) {
+  // Une correction d'annale est trop longue pour être retapée mot pour mot : elle se relit, sans quiz.
+  if (e.annale) return;
   if (e.perso) return { cle, theme: e.theme, perso: true, q: proteger(e.q), reponses: [e.bonne], regle: proteger(e.regle) };
   const q = [...(leTheme(e.theme)?.quiz || []), ...ERREURS_DEPART].find((x) => cleQuestion(e.theme, x.q) === cle);
   return q && { ...q, theme: e.theme };
@@ -404,7 +421,7 @@ function questionDe([cle, e]) {
 function explication([cle, e]) {
   const detail = e.perso ? e.detail && `<p>${proteger(e.detail).replace(/\n+/g, "</p><p>")}</p>` : questionDe([cle, e])?.detail;
   if (detail) return detail;
-  const demande = `Explique-moi en détail cette erreur, comme un prof du CRPE.\nQuestion : ${e.q}\nMa réponse : ${e.reponse || "non notée"}\nBonne réponse : ${e.bonne}`;
+  const demande = `Explique-moi en détail cette erreur, comme un prof du CRPE.\n${progres.annales[e.annale] ? `Annale : ${progres.annales[e.annale].titre}\n` : ""}Question : ${e.q}\nMa réponse : ${e.reponse || "non notée"}\nBonne réponse : ${e.bonne}`;
   return `<p>Cette erreur n'a pas d'explication toute prête. Copie ce texte et colle-le dans ta conversation avec Claude :</p>
     <textarea readonly rows="5" aria-label="Texte à copier" onfocus="this.select()">${proteger(demande)}</textarea>`;
 }
@@ -416,8 +433,10 @@ function carteErreur([cle, e]) {
   const q = origine ? origine.q : brut(e.q);
   const bonne = origine ? (origine.choix || origine.reponses)[0] : brut(e.bonne);
   const regle = origine ? origine.regle : brut(e.regle);
+  const a = progres.annales[e.annale];
+  const origines = [e.matiere && proteger(e.matiere), e.nomTheme ? proteger(e.nomTheme) : titreTheme(e.theme), e.date && dateCourte(e.date)];
   return `<li>
-    <span class="discret">${titreTheme(e.theme)}</span>
+    <span class="discret">${origines.filter(Boolean).join(" · ")}</span>${a ? ` <a class="tag" href="#/annale/${encodeURIComponent(a.id)}">${proteger(nomCourt(a))}</a>` : ""}
     <h3>${q}</h3>
     <p>Ma réponse : <span class="faux">${proteger(e.reponse) || "non notée"}</span><br>
        Bonne réponse : <strong class="juste">${bonne}</strong></p>
@@ -438,12 +457,13 @@ N'invente aucune erreur.`;
 
 function erreurs() {
   const actives = erreursActives();
+  const aRefaire = actives.filter(questionDe).length;
   const maitrisees = Object.entries(progres.erreurs).filter(([, e]) => e.maitrisee);
   page.innerHTML = `
     <h1>Mes erreurs</h1>
-    ${actives.length
-      ? `<a class="bouton" href="#/refaire">Refaire mes erreurs (${actives.filter(questionDe).length})</a>`
-      : "<p>Aucune erreur à retravailler.</p>"}
+    ${aRefaire ? `<a class="bouton" href="#/refaire">Refaire mes erreurs (${aRefaire})</a>` : ""}
+    ${actives.length ? "" : "<p>Aucune erreur à retravailler.</p>"}
+    ${actives.some(([, e]) => e.annale) ? `<p class="discret">Les erreurs d'annales se relisent ici : elles ne sont pas posées en quiz.</p>` : ""}
     <details class="ajout">
       <summary>Ajouter une erreur (annale, exercice sur papier)</summary>
       <form class="ecrite" id="ajout">
@@ -520,7 +540,8 @@ page.addEventListener("click", (e) => {
   if (!cle) return;
   const y = window.scrollY;
   marquer(cle, !progres.erreurs[cle].maitrisee);
-  erreurs();
+  if (location.hash.startsWith("#/annale/")) afficher();
+  else erreurs();
   window.scrollTo(0, y);
   page.focus({ preventScroll: true });
 });
@@ -529,6 +550,188 @@ function refaire() {
   const questions = erreursActives().map(questionDe).filter(Boolean);
   if (questions.length) lancerQuiz("Mes erreurs", questions);
   else erreurs();
+}
+
+// ---------- Annales ----------
+const MATIERES = [["francais", "Français"], ["maths", "Maths"]];
+const enNote = (n) => (n == null ? "–" : Number(n).toLocaleString("fr-FR", { maximumFractionDigits: 2 }));
+const dateCourte = (date) => dateEnClair(date, { day: "2-digit", month: "2-digit", year: "numeric" });
+const annalesTriees = () => Object.values(progres.annales).sort((a, b) => b.date_realisee.localeCompare(a.date_realisee) || b.le - a.le);
+const nomCourt = (a) => a.etiquette || a.titre;
+const badge = (notes) => MATIERES.filter(([m]) => notes[m] != null && notes[m] < NOTE_ELIMINATOIRE)
+  .map(([, nom]) => ` <span class="badge">${nom} : note éliminatoire</span>`).join("");
+const blocNotes = (n) => `<dl class="notes">
+  <div><dt>Français</dt><dd>${enNote(n.francais)}<small> / 10</small></dd></div>
+  <div><dt>Maths</dt><dd>${enNote(n.maths)}<small> / 10</small></dd></div>
+  <div><dt>Total</dt><dd>${enNote(n.total)}<small> / 20</small></dd></div>
+</dl>`;
+
+function annales() {
+  const liste = annalesTriees();
+  page.innerHTML = `
+    <h1>Annales</h1>
+    <a class="bouton" href="#/nouvelle-annale">Ajouter une annale</a>
+    ${liste.length > 1 ? evolution([...liste].reverse()) : ""}
+    <ul class="erreurs">${liste.map((a) => {
+      const n = notesAnnale(a);
+      return `<li>
+        <span class="discret">${dateCourte(a.date_realisee)}</span>
+        <h3><a href="#/annale/${encodeURIComponent(a.id)}">${proteger(a.titre)}</a></h3>
+        ${blocNotes(n)}${badge(n)}
+      </li>`;
+    }).join("") || "<li>Aucune annale pour le moment.</li>"}</ul>`;
+}
+
+function annale(id) {
+  const a = progres.annales[id];
+  if (!a) return annales();
+  const n = notesAnnale(a);
+  const sesErreurs = Object.entries(progres.erreurs).filter(([, e]) => e.annale === id);
+  // Les fiches citées par l'annale, puis celles des thèmes de ses erreurs.
+  const cours = new Set([...(a.fiches_associees || []), ...sesErreurs.map(([, e]) => leTheme(e.theme)?.titre).filter(Boolean)]);
+  page.innerHTML = `
+    <p class="discret">Faite le ${dateCourte(a.date_realisee)}${a.date_corrigee ? `, corrigée le ${dateCourte(a.date_corrigee)}` : ""}${a.conditions ? `<br>${proteger(a.conditions)}` : ""}</p>
+    <h1>${proteger(a.titre)}</h1>
+    ${blocNotes(n)}${badge(n)}
+    ${a.notes_estimees ? `<p class="discret">Notes estimées.</p>` : ""}
+    ${MATIERES.filter(([m]) => a[m]).map(([m, nom]) => `<h2>${nom}</h2>
+      <ul class="erreurs parties">${a[m].parties.map((p) => `<li>
+        <div class="epreuve"><h3>${proteger(p.nom)}</h3><strong>${enNote(p.note)} / ${enNote(p.sur)}</strong></div>
+        ${p.commentaire ? `<p>${proteger(p.commentaire)}</p>` : ""}
+      </li>`).join("")}</ul>`).join("")}
+    ${cours.size ? `<h2>Fiches à revoir</h2><ul class="liste">${[...cours].map((titre) => {
+      const t = THEMES.find((x) => x.titre === titre);
+      return `<li>${t ? `<a href="#/fiche/${t.id}">${t.titre}</a>` : `<p class="discret">${proteger(titre)} (fiche pas encore ajoutée)</p>`}</li>`;
+    }).join("")}</ul>` : ""}
+    <h2>Erreurs de cette annale (${sesErreurs.length})</h2>
+    <ul class="erreurs">${sesErreurs.map(carteErreur).join("") || "<li>Aucune erreur notée.</li>"}</ul>`;
+}
+
+// Deux graphiques, car un total sur 20 et des notes sur 10 ne se lisent pas sur la même échelle.
+function evolution(liste) {
+  const points = liste.map((a) => ({ ...notesAnnale(a), nom: nomCourt(a), date: a.date_realisee }));
+  const x = (i) => 34 + (i * 290) / (points.length - 1);
+  function courbes(max, series, resume) {
+    const y = (note) => 150 - (note * 135) / max;
+    return `<svg viewBox="0 0 340 178" role="img" aria-label="${resume}">
+      ${[0, max / 2, max].map((v) => `<line x1="34" x2="324" y1="${y(v)}" y2="${y(v)}"></line><text x="26" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
+      ${max === 10 ? `<line class="seuil" x1="34" x2="324" y1="${y(NOTE_ELIMINATOIRE)}" y2="${y(NOTE_ELIMINATOIRE)}"></line><text x="324" y="${y(NOTE_ELIMINATOIRE) + 14}" text-anchor="end">éliminatoire : 2,5</text>` : ""}
+      <text x="34" y="172">${dateCourte(points[0].date)}</text><text x="324" y="172" text-anchor="end">${dateCourte(points.at(-1).date)}</text>
+      ${series.map(([cle, nom]) => {
+        const p = points.map((pt, i) => ({ ...pt, i })).filter((pt) => pt[cle] != null);
+        return `<g class="s-${cle}"><polyline points="${p.map((pt) => `${x(pt.i)},${y(pt[cle])}`).join(" ")}"></polyline>
+          ${p.map((pt) => `<g><title>${proteger(pt.nom)}, ${dateCourte(pt.date)} : ${nom} ${enNote(pt[cle])} / ${max}</title>
+            <circle class="zone" cx="${x(pt.i)}" cy="${y(pt[cle])}" r="14"></circle>
+            ${cle === "maths" ? `<rect x="${x(pt.i) - 4}" y="${y(pt[cle]) - 4}" width="8" height="8"></rect>` : `<circle cx="${x(pt.i)}" cy="${y(pt[cle])}" r="4.5"></circle>`}</g>`).join("")}</g>`;
+      }).join("")}
+    </svg>`;
+  }
+  return `<section class="evolution">
+    <h2>Évolution de mes notes</h2>
+    <h3>Français et maths, sur 10</h3>
+    <p class="legende couleurs"><span><span class="repere s-francais"></span>Français</span><span><span class="repere s-maths"></span>Maths</span></p>
+    ${courbes(10, MATIERES, "Évolution des notes de français et de maths sur 10. Les valeurs sont dans la liste ci-dessous.")}
+    <h3>Total, sur 20</h3>
+    ${courbes(20, [["total", "Total"]], "Évolution du total sur 20. Les valeurs sont dans la liste ci-dessous.")}
+  </section>`;
+}
+
+const rangPartie = () => `<div class="rang" data-rang="partie">
+  <label>Exercice ou partie <input name="nom" maxlength="120" autocomplete="off"></label>
+  <div class="duo">
+    <label>Ma note <input name="note" inputmode="decimal" autocomplete="off"></label>
+    <label>Barème <input name="sur" inputmode="decimal" autocomplete="off"></label>
+  </div>
+  <label>Commentaire <textarea name="commentaire" rows="2"></textarea></label>
+</div>`;
+const rangErreur = () => `<div class="rang" data-rang="erreur">
+  <label>Matière <select name="matiere">${MATIERES.map(([, nom]) => `<option>${nom}</option>`).join("")}</select></label>
+  <label>Thème <select name="theme">${THEMES.map((t) => `<option value="${t.id}">${t.titre}</option>`).join("")}<option value="autre" selected>Autre</option></select></label>
+  <label>Question <input name="question" autocomplete="off"></label>
+  <label>Mon erreur <textarea name="mon_erreur" rows="2"></textarea></label>
+  <label>Correction <textarea name="correction" rows="2"></textarea></label>
+</div>`;
+
+function nouvelleAnnale() {
+  page.innerHTML = `
+    <h1>Ajouter une annale</h1>
+    <form class="ecrite" id="saisie-annale">
+      <label>Date <input type="date" name="date" value="${aujourdhui()}" required></label>
+      <label>Titre (session et groupement) <input name="titre" placeholder="Exemple : CRPE 2025, groupement 2" maxlength="120" autocomplete="off" required></label>
+      ${MATIERES.map(([m, nom]) => `<fieldset data-matiere="${m}">
+        <legend>${nom}</legend>
+        ${rangPartie()}
+        <button class="bouton second" type="button" data-ajouter="partie">Ajouter un exercice de ${nom.toLowerCase()}</button>
+      </fieldset>`).join("")}
+      <div id="totaux" aria-live="polite"></div>
+      <fieldset>
+        <legend>Erreurs</legend>
+        ${rangErreur()}
+        <button class="bouton second" type="button" data-ajouter="erreur">Ajouter une autre erreur</button>
+      </fieldset>
+      <p class="faux" id="probleme" role="alert"></p>
+      <button class="bouton">Enregistrer l'annale</button>
+    </form>`;
+  const form = document.getElementById("saisie-annale");
+  const champs = (rang) => Object.fromEntries([...rang.querySelectorAll("[name]")].map((c) => [c.name, c.value.trim()]));
+  const rangs = (zone, type) => [...zone.querySelectorAll(`[data-rang="${type}"]`)];
+
+  // Une ligne laissée vide est ignorée ; une ligne commencée doit être complète.
+  function lire() {
+    const a = {}, problemes = [];
+    const signaler = (rang, nom, texte) => problemes.push({ champ: rang.querySelector(`[name="${nom}"]`), texte });
+    for (const [m, nom] of MATIERES) {
+      const parties = [];
+      for (const rang of rangs(form.querySelector(`[data-matiere="${m}"]`), "partie")) {
+        const c = champs(rang);
+        if (!Object.values(c).some(Boolean)) continue;
+        const note = lireNombre(c.note), sur = lireNombre(c.sur);
+        if (!c.nom) signaler(rang, "nom", `${nom} : donne un nom à l'exercice.`);
+        if (!(note >= 0)) signaler(rang, "note", `${nom} : écris la note en chiffres, par exemple 1,5.`);
+        else if (!(sur > 0)) signaler(rang, "sur", `${nom} : écris le barème en chiffres, par exemple 2,5.`);
+        else if (note > sur) signaler(rang, "note", `${nom} : la note dépasse le barème.`);
+        else parties.push({ nom: c.nom, note, sur, commentaire: c.commentaire });
+      }
+      if (parties.length) a[m] = { parties };
+    }
+    const liste = [];
+    for (const rang of rangs(form, "erreur")) {
+      const c = champs(rang);
+      if (!c.question && !c.mon_erreur && !c.correction) continue;
+      if (!c.question) signaler(rang, "question", "Erreurs : écris la question.");
+      else if (!c.correction) signaler(rang, "correction", "Erreurs : écris la correction.");
+      else liste.push(c);
+    }
+    return { a, liste, problemes };
+  }
+
+  function afficherTotaux() {
+    const { a } = lire(), n = notesAnnale(a);
+    const ramenees = MATIERES.filter(([m]) => a[m] && bareme(a[m]) !== 10).map(([m, nom]) => `${nom} : ton barème fait ${enNote(bareme(a[m]))}, la note est ramenée sur 10.`);
+    document.getElementById("totaux").innerHTML = blocNotes(n) + badge(n) + ramenees.map((t) => `<p class="discret">${t}</p>`).join("");
+  }
+  form.oninput = afficherTotaux;
+  form.onclick = (e) => {
+    const type = e.target.dataset.ajouter;
+    if (!type) return;
+    e.target.insertAdjacentHTML("beforebegin", type === "partie" ? rangPartie() : rangErreur());
+    e.target.previousElementSibling.querySelector("input, select").focus();
+  };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const { a, liste, problemes } = lire();
+    if (!problemes.length && !a.francais && !a.maths) problemes.push({ champ: form.querySelector('[name="nom"]'), texte: "Note au moins un exercice." });
+    const titre = form.elements.titre.value.trim();
+    if (!titre) problemes.unshift({ champ: form.elements.titre, texte: "Donne un titre à l'annale." });
+    document.getElementById("probleme").textContent = problemes[0]?.texte ?? "";
+    if (problemes.length) return problemes[0].champ.focus();
+    const le = Date.now(), id = "annale-" + le;
+    progres.annales[id] = { id, titre, date_realisee: form.elements.date.value, ...a, le };
+    liste.forEach((x, i) => (progres.erreurs[cleErreurAnnale(id, i)] = erreurAnnale(id, x, aujourdhui(), le)));
+    sauver();
+    location.hash = "#/annale/" + id;
+  };
+  afficherTotaux();
 }
 
 // ---------- Suivi ----------
@@ -633,8 +836,8 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 }
 
 // ---------- Navigation : l'adresse après # choisit l'écran ----------
-const ecrans = { "": accueil, planning, seance, fiches, fiche, quiz, erreurs, refaire, suivi };
-const ongletDe = { fiche: "fiches", quiz: "fiches", refaire: "erreurs", seance: "planning" };
+const ecrans = { "": accueil, planning, seance, fiches, fiche, quiz, erreurs, refaire, annales, annale, "nouvelle-annale": nouvelleAnnale, suivi };
+const ongletDe = { fiche: "fiches", quiz: "fiches", refaire: "erreurs", annale: "annales", "nouvelle-annale": "annales", seance: "planning" };
 
 function afficher() {
   const [, nom = "", ...reste] = location.hash.split("/");

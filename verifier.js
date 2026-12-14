@@ -3,8 +3,10 @@ const fs = require("fs"), vm = require("vm"), assert = require("assert");
 const index = fs.readFileSync("index.html", "utf8");
 const fichiers = [...index.matchAll(/<script src="([^"]+)"/g)].map((m) => m[1]).filter((f) => f !== "app.js");
 const code = fichiers.map((f) => fs.readFileSync(f, "utf8")).join("\n");
-vm.runInThisContext(code + "\nglobalThis.tout = { PLANNING, THEMES, ERREURS_DEPART, ajouterJours, joursEntre, reponseJuste, dureeEnClair, idSeance, PROGRAMME, preparation, fusionner, lireErreurs };");
-const { PLANNING, THEMES, ERREURS_DEPART, ajouterJours, joursEntre, reponseJuste, dureeEnClair, idSeance, PROGRAMME, preparation, fusionner, lireErreurs } = tout;
+vm.runInThisContext(code + "\nglobalThis.tout = { PLANNING, THEMES, ERREURS_DEPART, ajouterJours, joursEntre, reponseJuste, dureeEnClair, idSeance, PROGRAMME, preparation, fusionner, lireErreurs, ANNALES_DEPART, notesAnnale, lireNombre };");
+const { PLANNING, THEMES, ERREURS_DEPART, ajouterJours, joursEntre, reponseJuste, dureeEnClair, idSeance, PROGRAMME, preparation, fusionner, lireErreurs, ANNALES_DEPART, notesAnnale, lireNombre } = tout;
+
+const valide = (d) => /^\d{4}-\d\d-\d\d$/.test(d) && ajouterJours(d, 0) === d;
 
 // Calculs
 assert.equal(ajouterJours("2026-12-31", 1), "2027-01-01");
@@ -30,12 +32,27 @@ assert.throws(() => fusionner(ordi, { n: 1 }));
 assert.equal(lireErreurs('Voici : [{"question":"Aire de [AB] ?","bonne_reponse":4},{"question":""}] Bon courage').length, 1);
 assert.throws(() => lireErreurs("rien à lire"));
 
+// Annales
+assert.equal(lireNombre(" 1,75 "), 1.75);
+for (const faux of ["", "1,", "-1", "abc", "1/2"]) assert(Number.isNaN(lireNombre(faux)), faux);
+assert.deepEqual(notesAnnale(ANNALES_DEPART.find((a) => a.id === "crpe-2026-g1-ecrit1")), { francais: 4.15, maths: 4.6, total: 8.75 });
+assert.deepEqual(notesAnnale({ maths: { parties: [{ note: 3, sur: 20 }] } }), { francais: null, maths: 1.5, total: null });
+assert.deepEqual(fusionner(ordi, { ...tel, annales: { a: { le: 1 } } }).annales, { a: { le: 1 } });
+assert.equal(new Set(ANNALES_DEPART.map((a) => a.id)).size, ANNALES_DEPART.length, "deux annales ont le même id");
+for (const a of ANNALES_DEPART) {
+  assert(a.id && a.titre && valide(a.date_realisee) && valide(a.date_corrigee) && a.erreurs, "annale incomplète : " + a.titre);
+  for (const p of [a.francais, a.maths].flatMap((m) => m?.parties || [])) assert(p.nom && p.sur > 0 && p.note >= 0 && p.note <= p.sur, a.id + " : " + p.nom);
+  for (const e of a.erreurs) {
+    assert(e.matiere && e.theme && e.question && e.correction, a.id + " : " + e.question);
+    assert(!e.cours || THEMES.some((t) => t.id === e.cours), "cours inconnu : " + e.cours);
+  }
+}
+
 // Programme : chaque cours doit compter dans une épreuve
 const suivis = PROGRAMME.flatMap((e) => e.domaines.flat()).map((t) => t.theme);
 for (const t of THEMES) assert(suivis.includes(t.id), t.id + " est absent de data/programme.js");
 
 // Planning
-const valide = (d) => /^\d{4}-\d\d-\d\d$/.test(d) && ajouterJours(d, 0) === d;
 for (const d of [...PLANNING.repos, ...PLANNING.pauses, ...PLANNING.seances.map((s) => s.date)]) assert(valide(d), "date invalide : " + d);
 for (const s of PLANNING.seances) assert(["Français", "Maths", "Annale", "Autre"].includes(s.matiere), "matière inconnue : " + s.titre);
 const ids = PLANNING.seances.map(idSeance);
