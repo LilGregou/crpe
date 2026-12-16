@@ -14,6 +14,7 @@ const PROGRAMME = [
         { nom: "Subordonnées circonstancielles", theme: "subordonnees" },
         { nom: "Subordonnées relatives et complétives" },
         { nom: "Voix, modes et temps", theme: "voix-modes-temps" },
+        { nom: "Modes et temps du verbe", theme: "modes-et-temps" },
         { nom: "Formes de conjugaison" },
         { nom: "Accord du participe passé", theme: "participe-passe" },
         { nom: "Accords dans le groupe nominal et sujet-verbe" },

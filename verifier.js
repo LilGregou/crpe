@@ -58,6 +58,17 @@ for (const s of PLANNING.seances) assert(["Français", "Maths", "Annale", "Autre
 const ids = PLANNING.seances.map(idSeance);
 assert.equal(new Set(ids).size, ids.length, "deux séances ont la même date et le même titre");
 
+// Conversion d'une fiche .md et d'un quiz .json
+const { enLigne, enTheme } = require("./convertir.js");
+assert.equal(enLigne("chant**a**"), "chant<strong>a</strong>");
+assert.equal(enLigne("***Pars** !*"), "<em><strong>Pars</strong> !</em>");
+assert.equal(enLigne("*que tu **fasses***"), "<em>que tu <strong>fasses</strong></em>");
+assert.equal(enLigne("***si* + indicatif**"), "<strong><em>si</em> + indicatif</strong>");
+assert.throws(() => enLigne("*mal fermé"));
+const essai = enTheme("# T\n\n*sous-titre*\n\n## 1. A\n> note\n", { quiz_id: "x", nb_questions: 1, questions: [{ theme: "t", question: "a < b ?", choix: ["non", "oui"], reponse: 1, explication: "e" }] });
+assert.deepEqual([essai.sousTitre, essai.quiz[0].q, essai.quiz[0].choix], ["sous-titre", "a &lt; b ?", ["oui", "non"]]);
+assert(essai.fiche.includes('<div class="retenir">'));
+
 // Thèmes
 for (const f of fs.readdirSync("data/themes")) assert(index.includes("data/themes/" + f), f + " n'est pas déclaré dans index.html");
 for (const t of THEMES) {
@@ -66,7 +77,8 @@ for (const t of THEMES) {
   assert.equal(new Set(t.quiz.map((q) => q.q)).size, t.quiz.length, t.id + " : question en double");
   for (const q of t.quiz) {
     assert(!q.choix?.some((c) => /[<&]/.test(c)), "pas de HTML dans les choix : " + q.q);
-    assert(q.regle && q.detail && (q.choix ? q.choix.length > 1 && new Set(q.choix).size === q.choix.length : q.reponses?.length), t.id + " : " + q.q);
+    // Un quiz importé (avec « partie ») a son explication complète dans « regle ».
+    assert(q.regle && (q.detail || q.partie) && (q.choix ? q.choix.length > 1 && new Set(q.choix).size === q.choix.length : q.reponses?.length), t.id + " : " + q.q);
   }
 }
 for (const e of ERREURS_DEPART) assert(e.theme && e.regle && e.detail && typeof e.reponse === "string" && (e.choix || e.reponses), "erreur de départ : " + e.q);

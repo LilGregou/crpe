@@ -123,13 +123,31 @@ nav a[aria-current] { color: var(--encre); box-shadow: inset 0 2px var(--encre);
 article li { margin: 8px 0; }
 article ul, article ol { padding-left: 22px; }
 .exemple { margin-left: 22px; font-family: var(--titres); font-size: 18px; }
+.retenir { margin: 20px 0; padding: 12px 20px; border-radius: 8px; background: #463b2a; }
+.retenir p, .retenir ul, .retenir ol { margin: 8px 0; }
+.retenir .etiquette { color: #dcb45e; font-size: 15px; font-weight: 600; }
+.sommaire h2 { margin-top: 0; font-size: 20px; }
+.sommaire button { width: 100%; padding: 12px 0; border: 0; background: none; color: var(--encre); font: inherit; text-align: left; cursor: pointer; }
+.sommaire button:hover { text-decoration: underline; }
+article h2 { scroll-margin-top: 110px; outline: none; }
+.haut { position: sticky; bottom: calc(72px + env(safe-area-inset-bottom)); display: block; margin: 24px 0 24px auto; }
+button.haut, button.haut:hover { background: var(--carte); }
+@media (min-width: 760px) { .haut { bottom: 20px; } }
 .modele { background: var(--carte); border-radius: 8px; padding: 4px 20px; }
 .tableau { overflow-x: auto; }
+@media (max-width: 759px) { .tableau :is(th, td) { min-width: 92px; } .tableau :is(th, td):nth-child(3):last-child, .tableau :is(th, td):nth-child(4):last-child { min-width: 170px; } }
 table { width: 100%; border-collapse: collapse; font-size: 16px; line-height: 1.45; }
 th { text-align: left; color: var(--discret); font-weight: 400; }
 th, td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--trait); vertical-align: top; }
 
 /* Quiz */
+.avancee { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.avancee span:last-child { white-space: nowrap; }
+.question { margin-top: 28px; }
+.scores, .erreurs .scores { list-style: none; padding: 0; }
+.scores li, .erreurs .scores li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--trait); }
+.scores .juste { color: var(--juste); }
+.scores .faux { color: var(--faux); }
 .question { font-size: 26px; line-height: 1.4; outline: none; }
 .choix .bouton { text-align: left; font-weight: 400; }
 .choix .bouton:disabled { cursor: default; opacity: .6; }

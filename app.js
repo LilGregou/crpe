@@ -288,27 +288,58 @@ function fiche(id) {
   const t = leTheme(id);
   if (!t) return fiches();
   page.innerHTML = `
-    <p class="discret">${t.matiere}</p>
+    <p class="discret">${t.sousTitre || t.matiere}</p>
     <h1>${t.titre}</h1>
-    <article>${t.fiche}</article>
-    <p><a class="bouton" href="#/quiz/${t.id}">Faire le quiz (${t.quiz.length} questions)</a></p>`;
+    <div class="sommaire" role="navigation" aria-label="Sommaire"></div>
+    <article>${t.fiche}<button class="petit haut" data-section="-1">↑ Retour en haut</button></article>
+    <p><a class="bouton" href="#/quiz/${t.id}">Faire le quiz de cette fiche (${t.quiz.length} questions)</a></p>`;
+  page.querySelector(".sommaire").innerHTML = `<h2>Sommaire</h2><ul class="liste">${[...page.querySelectorAll("article h2")]
+    .map((h, i) => `<li><button data-section="${i}">${h.innerHTML}</button></li>`).join("")}</ul>`;
 }
+
+// Des boutons et non des liens : l'adresse après # sert déjà à choisir l'écran.
+page.addEventListener("click", (e) => {
+  const n = e.target.closest("[data-section]")?.dataset.section;
+  if (!n) return;
+  const cible = n === "-1" ? page.querySelector("h1") : page.querySelectorAll("article h2")[n];
+  cible.tabIndex = -1;
+  cible.focus({ preventScroll: true });
+  if (n === "-1") window.scrollTo(0, 0);
+  else cible.scrollIntoView();
+});
 
 // ---------- Quiz ----------
 function quiz(id) {
   const t = leTheme(id);
   if (!t) return fiches();
-  lancerQuiz(t.titre, t.quiz.map((q) => ({ ...q, theme: id })), id);
+  const questions = t.quiz.map((q) => ({ ...q, theme: id }));
+  if (questions.length <= SERIE) return lancerQuiz(t.titre, questions, id);
+  const essais = essaisDe(id);
+  page.innerHTML = `
+    <p class="discret">Quiz</p>
+    <h1>${t.titre}</h1>
+    <button class="bouton" data-nombre="${questions.length}">Quiz complet (${questions.length} questions)</button>
+    <button class="bouton second" data-nombre="${SERIE}">Série rapide (${SERIE} questions au hasard)</button>
+    ${essais.length ? `<h2>Mes scores</h2>${historique(essais)}` : ""}`;
+  for (const b of page.querySelectorAll("[data-nombre]")) b.onclick = () => lancerQuiz(t.titre, melanger(questions).slice(0, b.dataset.nombre), id);
 }
+
+const SERIE = 15; // au-delà, le quiz propose aussi une série rapide
+const essaisDe = (id) => progres.quiz.filter((x) => x.theme === id).sort((a, b) => a.le - b.le);
+const pourcent = (x) => Math.round((100 * x.bonnes) / x.total);
+const historique = (essais) => `<ul class="scores">${[...essais].reverse().map((x) =>
+  `<li><span>${new Date(x.le).toLocaleDateString("fr-FR")}</span><span>${x.bonnes} sur ${x.total}</span><strong>${pourcent(x)} %</strong></li>`).join("")}</ul>`;
 
 // Sert au quiz d'un thème et à « Refaire mes erreurs » (sans idTheme : le score n'est alors pas enregistré).
 function lancerQuiz(titre, questions, idTheme) {
-  let numero = 0, bonnes = 0;
+  let numero = 0;
+  const resultats = []; // un { question, reponse, juste } par question posée
 
   function question() {
     const { q, choix, reponses } = questions[numero];
     page.innerHTML = `
-      <p class="discret">${titre} · question ${numero + 1} sur ${questions.length}</p>
+      <p class="discret avancee"><span>${titre}</span><span>${numero + 1} / ${questions.length}</span></p>
+      <progress max="${questions.length}" value="${numero + 1}" aria-label="Avancement du quiz"></progress>
       <h1 class="question" id="question" tabindex="-1">${q}</h1>
       ${choix
         ? `<div class="choix">${melanger(choix).map((c) => `<button class="bouton second" data-choix>${c}</button>`).join("")}</div>`
@@ -343,14 +374,14 @@ function lancerQuiz(titre, questions, idTheme) {
   }
 
   function corriger(reponse, juste) {
-    const { theme, q, choix, reponses, regle, perso } = questions[numero];
+    const { theme, q, choix, reponses, regle, perso, partie } = questions[numero];
     const bonne = choix ? choix[0] : reponses[0];
     const cle = questions[numero].cle || cleQuestion(theme, q);
     const avant = progres.erreurs[cle];
-    if (juste) bonnes++;
-    else {
+    resultats.push({ question: questions[numero], reponse, juste });
+    if (!juste) {
       // Enregistrée tout de suite : rien n'est perdu si l'app est fermée en plein quiz.
-      progres.erreurs[cle] = perso ? { ...avant, reponse, maitrisee: false, le: Date.now() } : { theme, q, reponse, bonne, regle, maitrisee: false, le: Date.now() };
+      progres.erreurs[cle] = perso ? { ...avant, reponse, maitrisee: false, le: Date.now() } : { theme, nomTheme: partie, matiere: leTheme(theme)?.matiere, date: aujourdhui(), q, reponse, bonne, regle, maitrisee: false, le: Date.now() };
       sauver();
     }
     const derniere = numero === questions.length - 1;
@@ -374,23 +405,39 @@ function lancerQuiz(titre, questions, idTheme) {
       if (avant) progres.erreurs[cle] = avant;
       else delete progres.erreurs[cle];
       sauver();
-      bonnes++;
+      resultats.at(-1).juste = true;
       suite();
     };
   }
 
   function bilan() {
-    const total = questions.length, ratees = total - bonnes;
+    const ratees = resultats.filter((r) => !r.juste);
+    const score = { bonnes: resultats.length - ratees.length, total: resultats.length };
+    const parties = [...new Set(resultats.map((r) => r.question.partie).filter(Boolean))]
+      .map((nom) => ({ nom, liste: resultats.filter((r) => r.question.partie === nom) }))
+      .map(({ nom, liste }) => ({ nom, bonnes: liste.filter((r) => r.juste).length, total: liste.length }))
+      .sort((a, b) => a.bonnes / a.total - b.bonnes / b.total);
     if (idTheme) {
-      progres.quiz.push({ theme: idTheme, bonnes, total, le: Date.now() });
+      progres.quiz.push({ theme: idTheme, ...score, le: Date.now() });
       sauver();
     }
     page.innerHTML = `
       <p class="discret">${titre}</p>
-      <p class="compte">${bonnes} sur ${total}</p>
-      <p>${ratees ? `${ratees} erreur${ratees > 1 ? "s" : ""} à retravailler dans l'onglet Erreurs.` : "Aucune erreur."}</p>
-      <a class="bouton" href="#/erreurs">Voir mes erreurs</a>
-      ${idTheme ? `<a class="bouton second" href="#/fiche/${idTheme}">Relire la fiche</a>` : ""}`;
+      <p class="compte">${score.bonnes} sur ${score.total}</p>
+      <p>${pourcent(score)} % de bonnes réponses. ${ratees.length ? `${ratees.length} erreur${ratees.length > 1 ? "s" : ""} à retravailler, gardée${ratees.length > 1 ? "s" : ""} dans l'onglet Erreurs.` : "Aucune erreur."}</p>
+      ${ratees.length ? `<button class="bouton" id="rates">Refaire seulement mes erreurs (${ratees.length})</button>` : ""}
+      <a class="bouton second" href="#/erreurs">Voir mes erreurs</a>
+      ${idTheme ? `<a class="bouton second" href="#/fiche/${idTheme}">Relire la fiche</a>` : ""}
+      ${parties.length ? `<h2>Score par thème</h2><ul class="scores">${parties.map((p) =>
+        `<li><span>${p.nom}</span><strong class="${p.bonnes / p.total < 0.8 ? "faux" : "juste"}">${p.bonnes}/${p.total}</strong></li>`).join("")}</ul>` : ""}
+      ${ratees.length ? `<h2>Questions ratées</h2><ul class="erreurs">${ratees.map(({ question: { q, choix, reponses, regle, perso }, reponse }) => `<li>
+        <h3>${q}</h3>
+        <p>Ta réponse : <span class="faux">${proteger(reponse)}</span><br>
+           Bonne réponse : <strong class="juste">${perso ? proteger(reponses[0]) : (choix || reponses)[0]}</strong></p>
+        <p>${regle}</p>
+      </li>`).join("")}</ul>` : ""}`;
+    const rates = document.getElementById("rates");
+    if (rates) rates.onclick = () => lancerQuiz(titre, melanger(ratees.map((r) => r.question)));
     window.scrollTo(0, 0);
     page.focus({ preventScroll: true });
   }
@@ -441,7 +488,8 @@ function carteErreur([cle, e]) {
     <p>Ma réponse : <span class="faux">${proteger(e.reponse) || "non notée"}</span><br>
        Bonne réponse : <strong class="juste">${bonne}</strong></p>
     ${regle ? `<p>${regle}</p>` : ""}
-    <details class="expliquer"><summary class="petit">Expliquer</summary><div class="carte">${explication([cle, e])}</div></details>
+    ${origine && !origine.detail ? `<p><a href="#/fiche/${e.theme}">Relire la fiche</a></p>`
+      : `<details class="expliquer"><summary class="petit">Expliquer</summary><div class="carte">${explication([cle, e])}</div></details>`}
     <button class="petit" data-cle="${proteger(cle)}">${e.maitrisee ? "Remettre à retravailler" : "Marquer comme maîtrisée"}</button>
   </li>`;
 }
@@ -756,7 +804,7 @@ function blocPreparation() {
 
 function suivi() {
   const lignes = [...new Set([...THEMES.map((t) => t.id), ...Object.values(progres.erreurs).map((e) => e.theme)])].map((id) => {
-    const essais = progres.quiz.filter((x) => x.theme === id).sort((a, b) => a.le - b.le);
+    const essais = essaisDe(id);
     const nb = erreursActives().filter(([, e]) => e.theme === id).length;
     const dernier = essais.at(-1);
     // À retravailler : moins de 80 % au dernier quiz, ou au moins 3 erreurs non maîtrisées.
@@ -764,8 +812,9 @@ function suivi() {
   });
   const ligne = ({ id, essais, nb, dernier }) => `<li>
     <h3>${leTheme(id) ? `<a href="#/fiche/${id}">${titreTheme(id)}</a>` : titreTheme(id)}</h3>
-    <p>${dernier ? `Dernier quiz : <strong>${dernier.bonnes} sur ${dernier.total}</strong>${essais.length > 1 ? `, meilleur : ${essais.reduce((m, x) => (x.bonnes / x.total > m.bonnes / m.total ? x : m)).bonnes} (${essais.length} essais)` : ""}` : "Quiz pas encore fait"}
+    <p>${dernier ? `Dernier quiz : <strong>${dernier.bonnes} sur ${dernier.total}</strong>${essais.length > 1 ? `, meilleur : ${pourcent(essais.reduce((m, x) => (x.bonnes / x.total > m.bonnes / m.total ? x : m)))} %` : ""}` : "Quiz pas encore fait"}
     · ${nb ? `${nb} erreur${nb > 1 ? "s" : ""} à retravailler` : "aucune erreur à retravailler"}</p>
+    ${essais.length > 1 ? `<details><summary>Historique (${essais.length} essais)</summary>${historique(essais)}</details>` : ""}
   </li>`;
   const bloc = (titre, liste, vide) => `<h2>${titre}</h2>${liste.length ? `<ul class="erreurs">${liste.map(ligne).join("")}</ul>` : `<p>${vide}</p>`}`;
   const faites = PLANNING.seances.filter(estFaite).length;

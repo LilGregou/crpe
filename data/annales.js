@@ -42,7 +42,7 @@ const ANNALES_DEPART = [
     fiches_associees: ["Nature et fonction des mots"],
     erreurs: [
       { matiere: "Français", theme: "Temps et modes", cours: "voix-modes-temps", question: "Q1 « occuperait »",
-        mon_erreur: "conditionnel futur", correction: "Conditionnel présent (valeur de futur dans le passé)." },
+        mon_erreur: "conditionnel futur", correction: "Conditionnel présent. Valeur : information non confirmée, car « disait-on » signale une rumeur. « Futur dans le passé » peut aussi se défendre." },
       { matiere: "Français", theme: "Temps et modes", cours: "voix-modes-temps", question: "Q1 « voulait »",
         mon_erreur: "subjonctif imparfait", correction: "Imparfait de l'indicatif. Le subjonctif imparfait serait « voulût »." },
       { matiere: "Français", theme: "Réécriture", question: "Q2 sujet au pluriel",
